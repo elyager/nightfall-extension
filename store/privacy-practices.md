@@ -1,6 +1,6 @@
 # Nightfall — Privacy practices and permission justifications
 
-These notes describe the submitted version 1.0.0. The live privacy policy is published at https://nightfall-elyager.netlify.app/privacy/ and was verified before submission.
+These notes describe the 1.0.1 source currently in this checkout. The live privacy policy at https://nightfall-elyager.netlify.app/privacy/ was last verified before the 1.0.0 submission and must be redeployed before a 1.0.1 submission.
 
 ## Data disclosure
 
@@ -22,21 +22,17 @@ No extension analytics, ads, sale of data, credit scoring, or developer-operated
 
 ## Permission justifications
 
-### activeTab
-
-Identify the current webpage when the user opens Nightfall or invokes its keyboard shortcut, so appearance controls apply to that page. Nightfall requests persistent site access separately when the user chooses to allow it.
-
 ### scripting
 
-Register and inject Nightfall's bundled content script and CSS into sites the user explicitly permits. These scripts read computed styles and apply or remove the dark appearance, image dimming, and element fixes.
+Register and inject Nightfall's bundled content script and CSS into normal HTTP and HTTPS pages. These scripts read computed styles and apply or remove the dark appearance, image dimming, and element fixes according to the user's per-site settings.
 
 ### storage
 
 Save appearance preferences, per-site settings, page-specific element repairs, generated palettes, the user's optional OpenRouter API key, and a bounded set of AI response/error logs in Chrome's local extension storage.
 
-### Optional host access: http://*/* and https://*/*
+### Required host access: http://*/* and https://*/*
 
-Allow users to opt in to Nightfall on individual websites. Actual website permissions are requested per scheme and hostname, including matching subdomains. Those permitted origins are registered for styling on later visits. Host access to https://openrouter.ai/* is separately requested only when the user generates an AI theme and is excluded from the site's automatic content-script registrations. No required blanket host permission is included in the packaged manifest.
+Allow Nightfall to run automatically on enabled sites without a separate permission prompt for each hostname. Chrome requests this broad website access during installation or when an existing installation updates to this version. Nightfall applies dark-mode changes only according to the user's per-site settings. The same host permission allows the optional OpenRouter request, but that request is sent only after the user explicitly chooses Generate.
 
 ## Remote code
 
@@ -49,7 +45,7 @@ Nightfall does not load or execute remote JavaScript or WebAssembly. The optiona
 - Clear in the AI log panel deletes local logs; only the latest 20 entries are retained otherwise.
 - Clear in element fixes deletes the current page's saved repairs.
 - Removing Nightfall deletes its extension-local data from that Chrome profile.
-- Revoking host permissions controls future access but does not itself erase stored preferences.
+- Chrome's site-access controls can restrict future access but do not themselves erase stored preferences.
 - OpenRouter and model-provider records are controlled by those services, not by local deletion.
 
 ## Zero-data-retention wording

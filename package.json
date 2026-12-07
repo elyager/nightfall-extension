@@ -2,7 +2,7 @@
   "name": "nightfall-extension",
   "description": "Comfortable dark mode, one site at a time. Adjust image brightness and keep your favorite sites easy to read.",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "type": "module",
   "scripts": {
     "dev": "wxt",

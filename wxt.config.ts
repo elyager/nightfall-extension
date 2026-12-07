@@ -1,4 +1,5 @@
 import { defineConfig } from 'wxt';
+import { REQUIRED_WEB_ORIGINS } from './utils/permissions';
 
 export default defineConfig({
   targetBrowsers: ['chrome'],
@@ -25,8 +26,8 @@ export default defineConfig({
       default_title: 'Nightfall',
       default_icon: { 16: 'icon/16.png', 32: 'icon/32.png', 48: 'icon/48.png', 128: 'icon/128.png' },
     },
-    permissions: ['activeTab', 'scripting', 'storage'],
-    optional_host_permissions: ['http://*/*', 'https://*/*'],
+    permissions: ['scripting', 'storage'],
+    host_permissions: [...REQUIRED_WEB_ORIGINS],
     commands: {
       'toggle-nightfall': {
         suggested_key: {
@@ -47,9 +48,6 @@ export default defineConfig({
       };
     },
     'build:manifestGenerated': (_wxt, manifest) => {
-      // Runtime content scripts normally promote their matches to required host
-      // access. Nightfall requests and registers each origin only when asked.
-      delete manifest.host_permissions;
       if (manifest.content_scripts?.length === 0) delete manifest.content_scripts;
     },
   },

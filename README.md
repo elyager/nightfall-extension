@@ -4,7 +4,7 @@ A private dark mode extension with one adaptive dark theme.
 
 Choose **Original**, **Dark**, or the existing optional **AI** palette for each site. Dark maps the page's colors into readable dark surfaces while retaining colored accents. The three former presets migrate to Dark automatically; site access, image brightness, saved element fixes, and generated AI palettes are preserved.
 
-- Optional site access, including subdomains
+- Required website access so enabled sites can be styled automatically
 - Early dark background for enabled pages, including AI mode
 - Batched styling for dynamic pages and route changes
 - Text contrast guards and protection for photos, video, canvas, and embeds
@@ -46,7 +46,7 @@ npm test
 npm run zip
 ```
 
-WXT writes the archive to `.output/nightfall-extension-1.0.0-chrome.zip`. Increase the package and lockfile version before submitting a later release.
+WXT writes the archive to `.output/nightfall-extension-1.0.1-chrome.zip`. Increase the package and lockfile version again before submitting a subsequent release.
 
 ## Verification
 
@@ -56,4 +56,4 @@ npm test
 npm run benchmark
 ```
 
-The Puppeteer benchmark loads an isolated copy of the production build against a local fixture. Its copy grants host permissions automatically, so it does not verify the browser's interactive permission prompt. It exercises rendering, dynamic content, contrast, media filters, navigation, the popup, and engine timings. Fixture results do not establish compatibility or performance on every website.
+The Puppeteer benchmark loads an isolated copy of the production build against a local fixture. The production manifest already grants required website access, so the benchmark does not verify Chrome's installation or update warning. It exercises rendering, dynamic content, contrast, media filters, navigation, the popup, and engine timings. Fixture results do not establish compatibility or performance on every website.

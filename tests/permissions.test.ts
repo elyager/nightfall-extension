@@ -1,25 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { sitePermissionPattern } from '../utils/permissions';
+import { isSupportedPageUrl, REQUIRED_WEB_ORIGINS } from '../utils/permissions';
 
-describe('site permission patterns', () => {
-  it('includes the site and all of its subdomains', () => {
-    expect(sitePermissionPattern('https://example.com/path')).toBe(
-      'https://*.example.com/*',
-    );
-    expect(sitePermissionPattern('http://app.example.com')).toBe(
-      'http://*.app.example.com/*',
-    );
+describe('required website access', () => {
+  it('declares HTTP and HTTPS host access', () => {
+    expect(REQUIRED_WEB_ORIGINS).toEqual(['http://*/*', 'https://*/*']);
   });
 
-  it('keeps IP address permissions exact', () => {
-    expect(sitePermissionPattern('http://127.0.0.1:3000')).toBe(
-      'http://127.0.0.1/*',
-    );
-    expect(sitePermissionPattern('http://[::1]:3000')).toBe('http://[::1]/*');
+  it('allows normal web pages', () => {
+    expect(isSupportedPageUrl('https://example.com/path')).toBe(true);
+    expect(isSupportedPageUrl('http://127.0.0.1:3000')).toBe(true);
   });
 
   it('rejects unsupported and invalid URLs', () => {
-    expect(sitePermissionPattern('chrome://extensions')).toBeNull();
-    expect(sitePermissionPattern('not a url')).toBeNull();
+    expect(isSupportedPageUrl('chrome://extensions')).toBe(false);
+    expect(isSupportedPageUrl('not a url')).toBe(false);
   });
 });

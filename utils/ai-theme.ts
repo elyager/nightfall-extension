@@ -2,7 +2,6 @@ import { normalizeAiTheme } from './settings';
 import { DARK_THEME, type ThemePalette } from './theme';
 import { contrastRatio, luminance, parseHex, parseRgb } from './color';
 
-export const OPENROUTER_ORIGIN = 'https://openrouter.ai/*';
 export const OPENROUTER_ENDPOINT = 'https://openrouter.ai/api/v1/chat/completions';
 export const AI_CREDENTIALS_KEY = 'nightfallAiCredentials';
 export const AI_LOGS_KEY = 'nightfallAiLogs';

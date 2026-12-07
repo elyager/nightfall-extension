@@ -3,7 +3,6 @@ import { createSerialTaskQueue } from '@/utils/async-queue';
 import {
   AI_CREDENTIALS_KEY,
   AI_LOGS_KEY,
-  OPENROUTER_ORIGIN,
   type AiLogEntry,
   type PageStyleSnapshot,
 } from '@/utils/ai-theme';
@@ -12,7 +11,7 @@ import type {
   BackgroundResponse,
   ContentResponse,
 } from '@/utils/messages';
-import { sitePermissionPattern } from '@/utils/permissions';
+import { isSupportedPageUrl } from '@/utils/permissions';
 import { pagePath, repairsForPath } from '@/utils/repairs';
 import {
   getSiteSettings,
@@ -27,12 +26,11 @@ import {
 } from '@/utils/settings';
 
 const app = document.querySelector<HTMLElement>('#app')!;
-const isDevMode = import.meta.env.DEV;
 let settings: NightfallSettings = DEFAULT_SETTINGS;
 let tabId: number | undefined;
 let hostname = '';
 let currentUrl = '';
-let hasAccess = false;
+let pageSupported = false;
 let openRouterApiKey = '';
 let aiGenerating = false;
 let aiError = '';
@@ -88,23 +86,16 @@ async function getActiveTab() {
   tabId = tab?.id;
   currentUrl = tab?.url ?? '';
   try {
-    hostname = currentUrl ? new URL(currentUrl).hostname : '';
+    pageSupported = isSupportedPageUrl(currentUrl);
+    hostname = pageSupported ? new URL(currentUrl).hostname : '';
   } catch {
     hostname = '';
+    pageSupported = false;
   }
-
-  const pattern = permissionPattern();
-  hasAccess = pattern
-    ? await browser.permissions.contains({ origins: [pattern] })
-    : false;
-}
-
-function permissionPattern(): string | null {
-  return sitePermissionPattern(currentUrl);
 }
 
 async function getStatus(): Promise<PerformanceStatus | null> {
-  if (!tabId || !hasAccess) return null;
+  if (!tabId || !pageSupported) return null;
   try {
     const response = (await browser.tabs.sendMessage(tabId, {
       type: 'GET_STATUS',
@@ -116,7 +107,7 @@ async function getStatus(): Promise<PerformanceStatus | null> {
 }
 
 async function ensureContentScript(): Promise<boolean> {
-  if (!tabId || !hasAccess) return false;
+  if (!tabId || !pageSupported) return false;
   try {
     const response = (await browser.runtime.sendMessage({
       type: 'ENSURE_CONTENT_SCRIPT',
@@ -128,21 +119,8 @@ async function ensureContentScript(): Promise<boolean> {
   }
 }
 
-async function resetAllowedSites(): Promise<void> {
-  const permissions = await browser.permissions.getAll();
-  const origins = (permissions.origins ?? []).filter((origin) =>
-    origin !== OPENROUTER_ORIGIN && (origin.startsWith('http://') || origin.startsWith('https://')),
-  );
-
-  if (!origins.length) return;
-
-  await browser.permissions.remove({ origins });
-  hasAccess = false;
-  await refreshStatus();
-}
-
 async function applyToPage(next: NightfallSettings): Promise<PerformanceStatus | null> {
-  if (!tabId || !hasAccess) return null;
+  if (!tabId || !pageSupported) return null;
   if (!(await ensureContentScript())) return null;
   try {
     const response = (await browser.tabs.sendMessage(tabId, {
@@ -177,9 +155,9 @@ function render(status: PerformanceStatus | null) {
     ? getSiteSettings(settings, hostname)
     : getSiteSettings(settings, '');
   const selectedMode = siteSettings.enabled ? siteSettings.mode : 'original';
-  const extensionActive = hasAccess && siteSettings.enabled && siteSettings.mode !== 'original';
-  const toggleDescription = !hasAccess
-    ? 'Allow Nightfall on this site to activate it'
+  const extensionActive = pageSupported && siteSettings.enabled && siteSettings.mode !== 'original';
+  const toggleDescription = !pageSupported
+    ? 'Nightfall cannot run on this page'
     : extensionActive
       ? 'Deactivate Nightfall for this site'
       : 'Activate Nightfall for this site';
@@ -215,16 +193,16 @@ function render(status: PerformanceStatus | null) {
         aria-pressed="${extensionActive}"
         aria-label="${toggleDescription}"
         title="${toggleDescription}"
-        ${!hasAccess || !hostname ? 'disabled' : ''}
+        ${!pageSupported || !hostname ? 'disabled' : ''}
       >
         <span class="toggle-state" aria-hidden="true">${extensionActive ? 'On' : 'Off'}</span>
         <span class="toggle-track" aria-hidden="true"><span class="toggle-thumb"></span></span>
       </button>
     </header>
 
-    ${hasAccess ? `<section class="mode" aria-label="Page appearance">${modeButtons}</section>` : ''}
+    ${pageSupported ? `<section class="mode" aria-label="Page appearance">${modeButtons}</section>` : ''}
 
-    ${hasAccess ? `
+    ${pageSupported ? `
       <section class="image-brightness" aria-label="Image brightness">
         <div class="image-brightness-heading">
           <label for="image-brightness"><strong>Image brightness</strong><small>Dims photos without changing their colors</small></label>
@@ -235,7 +213,7 @@ function render(status: PerformanceStatus | null) {
       </section>
     ` : ''}
 
-    ${hasAccess && showAiSetup ? `
+    ${pageSupported && showAiSetup ? `
       <section class="ai-theme" aria-label="AI-generated appearance">
         <div class="ai-heading">
           <div><strong>AI theme</strong><small>${hasAiTheme ? 'Generated palette saved for this site' : 'Uses aggregate styling only'}</small></div>
@@ -271,7 +249,7 @@ function render(status: PerformanceStatus | null) {
       </section>
     ` : ''}
 
-    ${hasAccess ? `
+    ${pageSupported ? `
       <section class="element-fixes" aria-label="Element fixes">
         <div class="fix-copy">
           <strong>Fix an element</strong>
@@ -286,21 +264,12 @@ function render(status: PerformanceStatus | null) {
       ${selectedMode === 'original' ? '<p class="fix-hint">Choose Dark or AI before fixing elements.</p>' : ''}
     ` : ''}
 
-    ${hasAccess ? '' : `
+    ${pageSupported ? '' : `
       <section class="permission">
-        <strong>Allow Nightfall on this site</strong>
-        <p>Access includes this site’s subdomains and is used only on this device.</p>
-        <button id="grant-access" ${hostname ? '' : 'disabled'}>Allow this site</button>
+        <strong>Nightfall can’t run on this page</strong>
+        <p>Chrome protects internal pages, the Web Store, and other restricted pages.</p>
       </section>
     `}
-
-    ${isDevMode ? `
-      <section class="permission dev-tools">
-        <strong>Dev tools</strong>
-        <p>Reset allowed sites without opening browser settings.</p>
-        <button id="reset-allowed-sites">Reset allowed sites</button>
-      </section>
-    ` : ''}
 
     <footer>No tracking · Dark mode runs on your device<br /><a href="https://nightfall.elyager.com/privacy-policy.html" target="_blank" rel="noreferrer">Privacy</a> · <a href="https://nightfall.elyager.com/#contact" target="_blank" rel="noreferrer">Support</a></footer>
   `;
@@ -328,8 +297,6 @@ async function generateAiTheme(): Promise<void> {
   openRouterApiKey = apiKey;
   render(null);
   try {
-    const apiPermission = await browser.permissions.request({ origins: [OPENROUTER_ORIGIN] });
-    if (!apiPermission) throw new Error('OpenRouter access was not allowed.');
     await saveAiCredentials(apiKey);
     if (!(await ensureContentScript())) throw new Error('Nightfall could not inspect this page.');
     let snapshotResponse: ContentResponse | undefined;
@@ -373,7 +340,7 @@ async function generateAiTheme(): Promise<void> {
 
 function bindEvents() {
   app.querySelector<HTMLButtonElement>('#extension-toggle')?.addEventListener('click', () => {
-    if (!hostname || !hasAccess) return;
+    if (!hostname || !pageSupported) return;
     void persist(toggleSiteSettings(settings, hostname));
   });
 
@@ -419,32 +386,6 @@ function bindEvents() {
   app.querySelector<HTMLButtonElement>('#clear-ai-logs')?.addEventListener('click', (event) => {
     event.preventDefault();
     void clearAiLogs().then(() => render(null));
-  });
-
-  app.querySelector<HTMLButtonElement>('#grant-access')?.addEventListener('click', async () => {
-    const pattern = permissionPattern();
-    if (!pattern || !tabId) return;
-    void browser.runtime.sendMessage({
-      type: 'ARM_POPUP_REOPEN',
-      tabId,
-      pattern,
-    } satisfies BackgroundMessage);
-    const granted = await browser.permissions.request({ origins: [pattern] });
-    if (!granted) {
-      void browser.runtime.sendMessage({
-        type: 'DISARM_POPUP_REOPEN',
-      } satisfies BackgroundMessage);
-      return;
-    }
-
-    hasAccess = true;
-    render(null);
-
-    void ensureContentScript().then(refreshStatus);
-  });
-
-  app.querySelector<HTMLButtonElement>('#reset-allowed-sites')?.addEventListener('click', () => {
-    void resetAllowedSites();
   });
 
   app.querySelector<HTMLButtonElement>('#inspect-element')?.addEventListener('click', async () => {

@@ -21,8 +21,6 @@ export type ContentResponse =
 export type BackgroundMessage =
   | { type: 'INSTALL_THEME_OVERRIDES' }
   | { type: 'ENSURE_CONTENT_SCRIPT'; tabId: number }
-  | { type: 'ARM_POPUP_REOPEN'; tabId: number; pattern: string }
-  | { type: 'DISARM_POPUP_REOPEN' }
   | {
       type: 'GENERATE_AI_THEME';
       apiKey: string;

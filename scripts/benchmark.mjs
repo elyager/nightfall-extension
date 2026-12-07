@@ -11,8 +11,6 @@ const testExtensionPath = join(testRoot, 'extension');
 cpSync(extensionPath, testExtensionPath, { recursive: true });
 const testManifestPath = join(testExtensionPath, 'manifest.json');
 const testManifest = JSON.parse(readFileSync(testManifestPath, 'utf8'));
-testManifest.host_permissions = testManifest.optional_host_permissions;
-delete testManifest.optional_host_permissions;
 writeFileSync(testManifestPath, JSON.stringify(testManifest));
 writeFileSync(
   join(testExtensionPath, 'stale-content.js'),
@@ -330,7 +328,6 @@ try {
   await popup.waitForSelector('[data-mode="dark"][aria-pressed="true"]');
   const popupMetrics = await popup.evaluate(() => ({
     modeButtons: document.querySelectorAll('[data-mode]').length,
-    permissionPromptVisible: Boolean(document.querySelector('#grant-access')),
   }));
   await popup.$eval('#image-brightness', (input) => {
     input.value = '70';
@@ -713,7 +710,7 @@ try {
     inlineThemeAdapted: algorithm.inline.backgroundLuminance < 0.15 && algorithm.inline.contrast >= 4.5,
     modernColorSurface: algorithm.modernSurface.backgroundLuminance < 0.15 && algorithm.modernSurface.contrast >= 4.5,
     modernColorLightText: algorithm.modernAccent.contrast >= 4.5 && algorithm.modernAccent.foregroundLuminance > algorithm.modernAccent.backgroundLuminance,
-    threeModes: popupMetrics.modeButtons === 3 && !popupMetrics.permissionPromptVisible,
+    threeModes: popupMetrics.modeButtons === 3,
     brightnessPreservesAuthoredFilter: imageBrightness.stored === 70 && imageBrightness.filter.includes('contrast(1.1)') && imageBrightness.filter.includes('brightness(0.7)'),
     originalToDark: originalToDark.originalInlineBackground === 'rgb(250, 245, 255)' &&
       originalToDark.restoredBackground === 'rgb(16, 16, 16)',
