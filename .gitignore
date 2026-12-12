@@ -8,10 +8,12 @@ pnpm-debug.log*
 lerna-debug.log*
 
 node_modules
+dist
 .output
 stats.html
 stats-*.json
 .wxt
+output/nightfall-extension-*-chrome.zip
 output/browser-check/
 output/release-capture.mjs
 output/website/

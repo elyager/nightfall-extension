@@ -64,4 +64,14 @@ describe('early dark stylesheet registration', () => {
     expect(getBootstrapRegistrations(['https://example.com/*', 'http://127.0.0.1/*'], settings))
       .toMatchObject([{ matches: ['http://127.0.0.1/*'], excludeMatches: [] }]);
   });
+
+  it('covers sibling subdomains when dark mode is saved on www.', () => {
+    const settings = normalizeSettings({ sites: {
+      'www.mercadolibre.com.mx': { mode: 'dark' },
+    } });
+    const registrations = getBootstrapRegistrations(['https://*/*'], settings);
+    expect(registrations).toEqual(expect.arrayContaining([
+      expect.objectContaining({ matches: ['https://*.mercadolibre.com.mx/*'] }),
+    ]));
+  });
 });

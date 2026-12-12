@@ -7,13 +7,11 @@ const ACCENT_BACKGROUND_CLASS = 'nightfall-accent-background';
 
 export function createBaseCss(
   palette: ThemePalette,
-  imageBrightness = 100,
 ): string {
   return `
 html[data-nightfall="active"] {
   color-scheme: dark !important;
   background-color: ${palette.pageBackground} !important;
-  --nightfall-image-brightness: ${imageBrightness / 100};
   --nightfall-hover-bg: ${palette.controlHover};
   --nightfall-hover-fg: ${palette.textPrimary};
 }

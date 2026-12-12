@@ -173,4 +173,21 @@ describe('foreground adaptation', () => {
     expect(luminance(primary)).toBeGreaterThan(luminance(muted));
     expect(contrastRatio(muted, background)).toBeGreaterThanOrEqual(3);
   });
+
+  it('matches reference sRGB luminance across integer and fractional channels', () => {
+    const reference = (value: number) => {
+      const normalized = Math.min(255, Math.max(0, value)) / 255;
+      return normalized <= 0.04045 ? normalized / 12.92 : ((normalized + 0.055) / 1.055) ** 2.4;
+    };
+    for (const channel of [0, 1, 10, 11, 128, 200, 255, 127.5]) {
+      const expected = reference(channel);
+      expect(luminance({ r: channel, g: channel, b: channel, a: 1 })).toBeCloseTo(expected, 12);
+    }
+  });
+
+  it('handles fast-path rgb/rgba strings with clamping and decimals', () => {
+    expect(parseRgb('rgb(12, 34, 56)')).toEqual({ r: 12, g: 34, b: 56, a: 1 });
+    expect(parseRgb('rgba(12, 34, 56, 0.25)')).toEqual({ r: 12, g: 34, b: 56, a: 0.25 });
+    expect(parseRgb('rgba(300, 12.5, 0, .5)')).toEqual({ r: 255, g: 12.5, b: 0, a: 0.5 });
+  });
 });

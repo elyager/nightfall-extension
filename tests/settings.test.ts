@@ -3,15 +3,13 @@ import { getSiteSettings, normalizeAiTheme, normalizeSettings, toggleSiteSetting
 import { DARK_THEME } from '../utils/theme';
 
 describe('settings', () => {
-  it('uses Original with untouched images as the default', () => {
-    expect(normalizeSettings()).toMatchObject({ mode: 'original', imageBrightness: 100, revision: 0 });
+  it('uses Original as the default', () => {
+    expect(normalizeSettings()).toMatchObject({ mode: 'original', revision: 0 });
   });
 
-  it('constrains image brightness to the supported range', () => {
-    expect(normalizeSettings({ imageBrightness: 74.6 }).imageBrightness).toBe(75);
-    expect(normalizeSettings({ imageBrightness: 10 }).imageBrightness).toBe(40);
-    expect(normalizeSettings({ imageBrightness: 150 }).imageBrightness).toBe(100);
-    expect(normalizeSettings({ imageBrightness: Number.NaN }).imageBrightness).toBe(100);
+  it('safely ignores legacy imageBrightness in stored settings', () => {
+    const normalized = normalizeSettings({ mode: 'dark', ...({ imageBrightness: 70 } as object) });
+    expect(normalized).toEqual({ mode: 'dark', revision: 0, sites: {} });
   });
 
   it.each(['slate-blue', 'linear-dark', 'github-dark'])('migrates %s to the single dark theme', (mode) => {
@@ -70,6 +68,18 @@ describe('settings', () => {
     } });
     expect(getSiteSettings(settings, 'info.devpost.com')).toEqual({
       enabled: false, mode: 'ai', repairs: [],
+    });
+  });
+
+  it('inherits www. site settings across sibling subdomains (e.g. www -> listado)', () => {
+    const settings = normalizeSettings({ sites: {
+      'www.mercadolibre.com.mx': { mode: 'dark', repairs: [{ selector: '#hero', path: '/' }] },
+    } });
+    expect(getSiteSettings(settings, 'listado.mercadolibre.com.mx')).toEqual({
+      enabled: true, mode: 'dark', repairs: [],
+    });
+    expect(getSiteSettings(settings, 'mercadolibre.com.mx')).toEqual({
+      enabled: true, mode: 'dark', repairs: [],
     });
   });
 

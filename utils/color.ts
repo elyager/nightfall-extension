@@ -15,6 +15,24 @@ export interface Rgb {
 const BLACK: Rgb = { r: 0, g: 0, b: 0, a: 1 };
 const WHITE: Rgb = { r: 255, g: 255, b: 255, a: 1 };
 const clamp = (value: number, maximum = 1) => Math.min(maximum, Math.max(0, value));
+const FAST_RGB_RE = /^rgba?\(\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)\s*,\s*(\d+(?:\.\d+)?)(?:\s*,\s*(\d*\.?\d+))?\s*\)$/;
+const SRGB_LUT = new Float64Array(256);
+for (let i = 0; i < 256; i += 1) {
+  const normalized = i / 255;
+  SRGB_LUT[i] = normalized <= 0.04045
+    ? normalized / 12.92
+    : ((normalized + 0.055) / 1.055) ** 2.4;
+}
+
+function srgbLinear(value: number): number {
+  const clamped = clamp(value, 255);
+  const rounded = clamped | 0;
+  if (rounded === clamped) return SRGB_LUT[rounded]!;
+  const normalized = clamped / 255;
+  return normalized <= 0.04045
+    ? normalized / 12.92
+    : ((normalized + 0.055) / 1.055) ** 2.4;
+}
 
 function numberComponent(value: string, maximum: number): number | null {
   if (!/^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?%?$/i.test(value)) return null;
@@ -25,6 +43,15 @@ function numberComponent(value: string, maximum: number): number | null {
 
 /** Accept the RGB forms emitted by computed styles, including CSS Color 4 sRGB. */
 export function parseRgb(value: string): Rgb | null {
+  const fast = FAST_RGB_RE.exec(value);
+  if (fast) {
+    return {
+      r: clamp(Number(fast[1]), 255),
+      g: clamp(Number(fast[2]), 255),
+      b: clamp(Number(fast[3]), 255),
+      a: fast[4] === undefined ? 1 : clamp(Number(fast[4]), 1),
+    };
+  }
   const source = value.trim();
   if (source.toLowerCase() === 'transparent') return { ...BLACK, a: 0 };
   if (/^#(?:[\da-f]{3,4}|[\da-f]{6}|[\da-f]{8})$/i.test(source)) return parseHex(source);
@@ -78,13 +105,7 @@ export function parseHex(value: string): Rgb {
 }
 
 export function luminance(color: Rgb): number {
-  const channel = (value: number) => {
-    const normalized = clamp(value, 255) / 255;
-    return normalized <= 0.04045
-      ? normalized / 12.92
-      : ((normalized + 0.055) / 1.055) ** 2.4;
-  };
-  return 0.2126 * channel(color.r) + 0.7152 * channel(color.g) + 0.0722 * channel(color.b);
+  return 0.2126 * srgbLinear(color.r) + 0.7152 * srgbLinear(color.g) + 0.0722 * srgbLinear(color.b);
 }
 
 /** Composite two layers without losing the alpha of a transparent backdrop. */

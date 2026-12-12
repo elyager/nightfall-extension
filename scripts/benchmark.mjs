@@ -5,7 +5,7 @@ import { join, resolve } from 'node:path';
 import process from 'node:process';
 import puppeteer from 'puppeteer-core';
 
-const extensionPath = resolve('.output/chrome-mv3');
+const extensionPath = resolve('dist');
 const testRoot = mkdtempSync(join(tmpdir(), 'nightfall-benchmark-'));
 const testExtensionPath = join(testRoot, 'extension');
 cpSync(extensionPath, testExtensionPath, { recursive: true });
@@ -183,7 +183,6 @@ try {
       nightfallSettings: {
         revision: 0,
         mode: 'dark',
-        imageBrightness: 100,
         sites: {
           '127.0.0.1': {
             enabled: true, mode: 'dark', repairs: [],
@@ -329,21 +328,6 @@ try {
   const popupMetrics = await popup.evaluate(() => ({
     modeButtons: document.querySelectorAll('[data-mode]').length,
   }));
-  await popup.$eval('#image-brightness', (input) => {
-    input.value = '70';
-    input.dispatchEvent(new Event('input', { bubbles: true }));
-    input.dispatchEvent(new Event('change', { bubbles: true }));
-  });
-  await page.waitForFunction(
-    () => getComputedStyle(document.querySelector('img')).filter.includes('brightness(0.7)'),
-    { polling: 100, timeout: 5_000 },
-  );
-  const imageBrightness = {
-    filter: await page.$eval('img', (image) => getComputedStyle(image).filter),
-    stored: await worker.evaluate(async () =>
-      (await chrome.storage.local.get('nightfallSettings')).nightfallSettings?.imageBrightness ?? null,
-    ),
-  };
   await popup.click('[data-mode="original"]');
   await page.waitForFunction(() => !document.documentElement.dataset.nightfall, { timeout: 5_000 });
   const initialOriginal = await page.evaluate(readFixtureAppearance);
@@ -711,7 +695,6 @@ try {
     modernColorSurface: algorithm.modernSurface.backgroundLuminance < 0.15 && algorithm.modernSurface.contrast >= 4.5,
     modernColorLightText: algorithm.modernAccent.contrast >= 4.5 && algorithm.modernAccent.foregroundLuminance > algorithm.modernAccent.backgroundLuminance,
     threeModes: popupMetrics.modeButtons === 3,
-    brightnessPreservesAuthoredFilter: imageBrightness.stored === 70 && imageBrightness.filter.includes('contrast(1.1)') && imageBrightness.filter.includes('brightness(0.7)'),
     originalToDark: originalToDark.originalInlineBackground === 'rgb(250, 245, 255)' &&
       originalToDark.restoredBackground === 'rgb(16, 16, 16)',
     mutationsSettle: attributeMutation.reprocessedNodes > 0 && attributeMutation.reprocessedNodes < 2000 && attributeMutation.idleReprocessedNodes === 0,
@@ -747,7 +730,6 @@ try {
     extension: extensionStatus.status,
     popup: popupMetrics,
     algorithm,
-    imageBrightness,
     originalToDark,
     attributeMutation,
     dynamicMutation,

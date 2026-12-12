@@ -22,13 +22,13 @@ npm install
 npm run dev
 ```
 
-Content-script changes during development update the active tab in place. For a production build:
+Starts `esbuild` in watch mode and writes the unpacked extension to `dist/`. Load `dist/` as an unpacked extension in Chrome and click reload in `chrome://extensions` after edits. For a production build:
 
 ```bash
 npm run build
 ```
 
-Load `.output/chrome-mv3` as an unpacked extension in Chrome.
+Load `dist/` as an unpacked extension in Chrome.
 
 ## Release
 
@@ -46,7 +46,7 @@ npm test
 npm run zip
 ```
 
-WXT writes the archive to `.output/nightfall-extension-1.0.1-chrome.zip`. Increase the package and lockfile version again before submitting a subsequent release.
+`npm run zip` builds `dist/` and writes the archive to `output/nightfall-extension-1.0.1-chrome.zip`. Update the version in `manifest.json`, `package.json`, and `package-lock.json` before submitting a subsequent release.
 
 ## Verification
 

@@ -19,9 +19,6 @@ html[data-nightfall="active"] .nightfall-image-backed-text {
 html[data-nightfall="active"] .nightfall-image-overlay {
   background-color: transparent !important;
 }
-html[data-nightfall="active"] .nightfall-image-brightened {
-  filter: var(--nightfall-original-image-filter, brightness(1)) brightness(var(--nightfall-image-brightness, 1)) !important;
-}
 html[data-nightfall="active"] :is(button, input, textarea, select, summary, [role="button"], [role="tab"], [role="option"], [role="treeitem"]):not(.nightfall-accent-background):not(.nightfall-image-backed-text):is(:hover, :focus-visible),
 html[data-nightfall="active"] :is([role="menuitem"], .dropdown-item, .sub-menu > li > a, .submenu > li > a):not(.nightfall-image-backed-text):is(:hover, :focus) {
   background-color: var(--nightfall-hover-bg) !important;

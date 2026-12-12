@@ -1,0 +1,48 @@
+{
+  "manifest_version": 3,
+  "name": "Nightfall",
+  "description": "Comfortable dark mode, one site at a time. Adjust image brightness and keep your favorite sites easy to read.",
+  "version": "1.0.1",
+  "icons": {
+    "16": "icon/16.png",
+    "32": "icon/32.png",
+    "48": "icon/48.png",
+    "96": "icon/96.png",
+    "128": "icon/128.png"
+  },
+  "author": {
+    "email": "elyager@gmail.com"
+  },
+  "homepage_url": "https://nightfall.elyager.com/",
+  "minimum_chrome_version": "127",
+  "action": {
+    "default_title": "Nightfall",
+    "default_icon": {
+      "16": "icon/16.png",
+      "32": "icon/32.png",
+      "48": "icon/48.png",
+      "128": "icon/128.png"
+    },
+    "default_popup": "popup.html"
+  },
+  "permissions": [
+    "scripting",
+    "storage"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "commands": {
+    "toggle-nightfall": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+D",
+        "mac": "Command+Shift+D"
+      },
+      "description": "Toggle Nightfall for the current site"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  }
+}

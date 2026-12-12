@@ -16,171 +16,183 @@ import {
   type AiLogEntry,
 } from '@/utils/ai-theme';
 
-declare const __DEV_SERVER_ORIGIN__: string;
+const scriptId = 'nightfall-engine';
+const MAX_STYLESHEET_CACHE = 60;
+const MAX_STYLESHEET_BYTES = 4_000_000;
+const stylesheetCache = new Map<string, string>();
+let registrationQueue: Promise<void> = Promise.resolve();
 
-interface DevServerMessage {
-  type?: string;
-  event?: string;
-}
-
-export default defineBackground(() => {
-  const scriptId = 'nightfall-engine';
-  let registrationQueue: Promise<void> = Promise.resolve();
-
-  const appendAiLog = async (entry: AiLogEntry): Promise<void> => {
-    console.info('[Nightfall AI]', entry);
-    try {
-      const stored = await browser.storage.local.get(AI_LOGS_KEY);
-      const current = Array.isArray(stored[AI_LOGS_KEY])
-        ? stored[AI_LOGS_KEY] as AiLogEntry[]
-        : [];
-      await browser.storage.local.set({
-        [AI_LOGS_KEY]: [entry, ...current].slice(0, 20),
-      });
-    } catch (error) {
-      console.warn('[Nightfall AI] Unable to persist response log', error);
+const fetchStylesheetText = async (url: string): Promise<string> => {
+  const cached = stylesheetCache.get(url);
+  if (cached !== undefined) {
+    stylesheetCache.delete(url);
+    stylesheetCache.set(url, cached);
+    return cached;
+  }
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5_000);
+  try {
+    const response = await fetch(url, { signal: controller.signal, credentials: 'omit' });
+    if (!response.ok) throw new Error(`Stylesheet fetch failed (${response.status})`);
+    const text = await response.text();
+    const css = text.length <= MAX_STYLESHEET_BYTES ? text : '';
+    if (stylesheetCache.size >= MAX_STYLESHEET_CACHE) {
+      const oldest = stylesheetCache.keys().next().value;
+      if (oldest !== undefined) stylesheetCache.delete(oldest);
     }
-  };
+    stylesheetCache.set(url, css);
+    return css;
+  } finally {
+    clearTimeout(timeout);
+  }
+};
 
-  const syncRegisteredOrigins = async () => {
-    const settings = await loadSettings();
-    const origins = [...REQUIRED_WEB_ORIGINS];
-    const existing = (await browser.scripting.getRegisteredContentScripts())
-      .filter(({ id }) => id === scriptId || id.startsWith(BOOTSTRAP_ID_PREFIX));
-    const existingIds = new Set(existing.map(({ id }) => id));
-
-    const registration = {
-      id: scriptId,
-      js: ['/content-scripts/content.js'],
-      matches: origins,
-      runAt: 'document_start' as const,
-      allFrames: true,
-      matchOriginAsFallback: true,
-      persistAcrossSessions: true,
-    };
-
-    if (!existingIds.has(scriptId)) {
-      await browser.scripting.registerContentScripts([registration]);
-    } else {
-      await browser.scripting.updateContentScripts([registration]);
-    }
-
-    const bootstraps = getBootstrapRegistrations(origins, settings);
-    const desiredIds = new Set(bootstraps.map(({ id }) => id));
-    const obsolete = existing
-      .filter(({ id }) => id !== scriptId && !desiredIds.has(id))
-      .map(({ id }) => id);
-    if (obsolete.length) {
-      await browser.scripting.unregisterContentScripts({ ids: obsolete });
-    }
-    for (const registration of bootstraps) {
-      if (existingIds.has(registration.id)) {
-        await browser.scripting.updateContentScripts([registration]);
-      } else {
-        await browser.scripting.registerContentScripts([registration]);
-      }
-    }
-  };
-
-  const scheduleRegistrationSync = () => {
-    const pending = registrationQueue.then(syncRegisteredOrigins);
-    registrationQueue = pending.catch(() => undefined);
-    return pending;
-  };
-
-  const pingContentScript = async (tabId: number) => {
-    try {
-      const response = (await browser.tabs.sendMessage(tabId, {
-        type: 'GET_STATUS',
-      }, { frameId: 0 })) as ContentResponse | undefined;
-      return response?.ok === true && response.protocolVersion === CONTENT_PROTOCOL_VERSION;
-    } catch {
-      return false;
-    }
-  };
-
-  const ensureContentScript = async (tabId: number) => {
-    await registrationQueue;
-    const tab = await browser.tabs.get(tabId);
-    if (!isSupportedPageUrl(tab.url ?? '')) throw new Error('Nightfall cannot run on this page');
-
-    if (await pingContentScript(tabId)) return;
-    await browser.scripting.executeScript({
-      target: { tabId, allFrames: true },
-      files: ['/content-scripts/content.js'],
+const appendAiLog = async (entry: AiLogEntry): Promise<void> => {
+  console.info('[Nightfall AI]', entry);
+  try {
+    const stored = await chrome.storage.local.get(AI_LOGS_KEY);
+    const current = Array.isArray(stored[AI_LOGS_KEY])
+      ? stored[AI_LOGS_KEY] as AiLogEntry[]
+      : [];
+    await chrome.storage.local.set({
+      [AI_LOGS_KEY]: [entry, ...current].slice(0, 20),
     });
+  } catch (error) {
+    console.warn('[Nightfall AI] Unable to persist response log', error);
+  }
+};
+
+const syncRegisteredOrigins = async () => {
+  const settings = await loadSettings();
+  const origins = [...REQUIRED_WEB_ORIGINS];
+  const existing = (await chrome.scripting.getRegisteredContentScripts())
+    .filter(({ id }) => id === scriptId || id.startsWith(BOOTSTRAP_ID_PREFIX));
+  const existingIds = new Set(existing.map(({ id }) => id));
+
+  const registration = {
+    id: scriptId,
+    js: ['/content-scripts/content.js'],
+    matches: origins,
+    runAt: 'document_start' as const,
+    allFrames: true,
+    matchOriginAsFallback: true,
+    persistAcrossSessions: true,
   };
 
-  const reloadActiveTabContentScript = async () => {
-    await scheduleRegistrationSync();
-    const [tab] = await browser.tabs.query({ active: true, lastFocusedWindow: true });
-    if (tab?.id == null) return;
-    if (!isSupportedPageUrl(tab.url ?? '')) return;
-    await browser.scripting.executeScript({
-      target: { tabId: tab.id, allFrames: true },
-      files: ['/content-scripts/content.js'],
-    });
-  };
-
-  if (import.meta.env.COMMAND === 'serve') {
-    const devServer = new WebSocket(__DEV_SERVER_ORIGIN__, 'vite-hmr');
-    devServer.addEventListener('message', (event) => {
-      try {
-        const message = JSON.parse(String(event.data)) as DevServerMessage;
-        if (message.type !== 'custom' || message.event !== 'nightfall:reload-active-tab') return;
-        void reloadActiveTabContentScript().catch((error: unknown) => {
-          console.warn('[Nightfall] Unable to refresh the active tab', error);
-        });
-      } catch {
-        // Ignore unrelated Vite dev-server messages.
-      }
-    });
+  if (!existingIds.has(scriptId)) {
+    await chrome.scripting.registerContentScripts([registration]);
+  } else {
+    await chrome.scripting.updateContentScripts([registration]);
   }
 
-  void scheduleRegistrationSync().catch(() => undefined);
-  browser.runtime.onInstalled.addListener(() => {
-    void scheduleRegistrationSync().catch(() => undefined);
-  });
-  browser.runtime.onStartup.addListener(() => {
-    void scheduleRegistrationSync().catch(() => undefined);
-  });
-  browser.storage.onChanged.addListener((changes, area) => {
-    if (area === 'local' && changes.nightfallSettings) {
-      void scheduleRegistrationSync().catch(() => undefined);
+  const bootstraps = getBootstrapRegistrations(origins, settings);
+  const desiredIds = new Set(bootstraps.map(({ id }) => id));
+  const obsolete = existing
+    .filter(({ id }) => id !== scriptId && !desiredIds.has(id))
+    .map(({ id }) => id);
+  if (obsolete.length) {
+    await chrome.scripting.unregisterContentScripts({ ids: obsolete });
+  }
+  for (const registration of bootstraps) {
+    if (existingIds.has(registration.id)) {
+      await chrome.scripting.updateContentScripts([registration]);
+    } else {
+      await chrome.scripting.registerContentScripts([registration]);
     }
-  });
+  }
+};
 
-  browser.runtime.onMessage.addListener(
-    (message: BackgroundMessage, sender, sendResponse) => {
-      if (message?.type === 'INSTALL_THEME_OVERRIDES') {
-        void (async () => {
-          try {
-            const tabId = sender.tab?.id;
-            const frameId = sender.frameId;
-            if (sender.id !== browser.runtime.id || tabId == null || frameId == null) {
-              throw new Error('Nightfall can only install theme overrides in its requesting page');
-            }
-            if (!isSupportedPageUrl(sender.url ?? sender.tab?.url ?? '')) {
-              throw new Error('Nightfall does not have access to this frame');
-            }
-            const injection = {
-              target: { tabId, frameIds: [frameId] },
-              css: PROPERTY_OVERRIDES_CSS,
-              origin: 'USER' as const,
-            };
-            // Repeated content-script initialization replaces the same fixed CSS.
-            await browser.scripting.removeCSS(injection);
-            await browser.scripting.insertCSS(injection);
-            sendResponse({ ok: true } satisfies BackgroundResponse);
-          } catch (error: unknown) {
-            sendResponse({
-              ok: false,
-              error: error instanceof Error ? error.message : 'Unable to install theme overrides',
-            } satisfies BackgroundResponse);
+const scheduleRegistrationSync = () => {
+  const pending = registrationQueue.then(syncRegisteredOrigins);
+  registrationQueue = pending.catch(() => undefined);
+  return pending;
+};
+
+const pingContentScript = async (tabId: number) => {
+  try {
+    const response = (await chrome.tabs.sendMessage(tabId, {
+      type: 'GET_STATUS',
+    }, { frameId: 0 })) as ContentResponse | undefined;
+    return response?.ok === true && response.protocolVersion === CONTENT_PROTOCOL_VERSION;
+  } catch {
+    return false;
+  }
+};
+
+const ensureContentScript = async (tabId: number) => {
+  await registrationQueue;
+  const tab = await chrome.tabs.get(tabId);
+  if (!isSupportedPageUrl(tab.url ?? '')) throw new Error('Nightfall cannot run on this page');
+
+  if (await pingContentScript(tabId)) return;
+  await chrome.scripting.executeScript({
+    target: { tabId, allFrames: true },
+    files: ['/content-scripts/content.js'],
+  });
+};
+
+void scheduleRegistrationSync().catch(() => undefined);
+chrome.runtime.onInstalled.addListener(() => {
+  void scheduleRegistrationSync().catch(() => undefined);
+});
+chrome.runtime.onStartup.addListener(() => {
+  void scheduleRegistrationSync().catch(() => undefined);
+});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === 'local' && changes.nightfallSettings) {
+    void scheduleRegistrationSync().catch(() => undefined);
+  }
+});
+
+chrome.runtime.onMessage.addListener(
+  (message: BackgroundMessage, sender, sendResponse) => {
+    if (message?.type === 'FETCH_STYLESHEET') {
+      void (async () => {
+        try {
+          if (sender.id !== chrome.runtime.id || !isSupportedPageUrl(message.url)) {
+            throw new Error('Unsupported stylesheet URL');
           }
-        })();
-        return true;
-      }
+          const css = await fetchStylesheetText(message.url);
+          sendResponse({ ok: true, css } satisfies BackgroundResponse);
+        } catch (error: unknown) {
+          sendResponse({
+            ok: false,
+            error: error instanceof Error ? error.message : 'Unable to fetch stylesheet',
+          } satisfies BackgroundResponse);
+        }
+      })();
+      return true;
+    }
+
+    if (message?.type === 'INSTALL_THEME_OVERRIDES') {
+      void (async () => {
+        try {
+          const tabId = sender.tab?.id;
+          const frameId = sender.frameId;
+          if (sender.id !== chrome.runtime.id || tabId == null || frameId == null) {
+            throw new Error('Nightfall can only install theme overrides in its requesting page');
+          }
+          if (!isSupportedPageUrl(sender.url ?? sender.tab?.url ?? '')) {
+            throw new Error('Nightfall does not have access to this frame');
+          }
+          const injection = {
+            target: { tabId, frameIds: [frameId] },
+            css: PROPERTY_OVERRIDES_CSS,
+            origin: 'USER' as const,
+          };
+          // Repeated content-script initialization replaces the same fixed CSS.
+          await chrome.scripting.removeCSS(injection);
+          await chrome.scripting.insertCSS(injection);
+          sendResponse({ ok: true } satisfies BackgroundResponse);
+        } catch (error: unknown) {
+          sendResponse({
+            ok: false,
+            error: error instanceof Error ? error.message : 'Unable to install theme overrides',
+          } satisfies BackgroundResponse);
+        }
+      })();
+      return true;
+    }
 
       if (message?.type === 'GENERATE_AI_THEME') {
         const apiKey = message.apiKey.trim();
@@ -289,24 +301,23 @@ export default defineBackground(() => {
           } satisfies BackgroundResponse),
         );
       return true;
-    },
-  );
+  },
+);
 
-  browser.commands.onCommand.addListener(async (command, tab) => {
-    if (command !== 'toggle-nightfall' || !tab?.id || !tab.url) return;
-    const url = new URL(tab.url);
-    if (!['http:', 'https:'].includes(url.protocol)) return;
+chrome.commands.onCommand.addListener(async (command, tab) => {
+  if (command !== 'toggle-nightfall' || !tab?.id || !tab.url) return;
+  const url = new URL(tab.url);
+  if (!['http:', 'https:'].includes(url.protocol)) return;
 
-    const settings = await loadSettings();
-    const next = {
-      ...toggleSiteSettings(settings, url.hostname),
-      revision: settings.revision + 1,
-    };
-    await saveSettings(next);
-    await ensureContentScript(tab.id);
-    await browser.tabs.sendMessage(tab.id, {
-      type: 'APPLY_SETTINGS',
-      settings: next,
-    }, { frameId: 0 });
-  });
+  const settings = await loadSettings();
+  const next = {
+    ...toggleSiteSettings(settings, url.hostname),
+    revision: settings.revision + 1,
+  };
+  await saveSettings(next);
+  await ensureContentScript(tab.id);
+  await chrome.tabs.sendMessage(tab.id, {
+    type: 'APPLY_SETTINGS',
+    settings: next,
+  }, { frameId: 0 });
 });

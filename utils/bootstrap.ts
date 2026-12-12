@@ -49,7 +49,14 @@ export function getBootstrapRegistrations(origins: string[], settings: Nightfall
   const scopes = new Map(permitted.map((scope) => [scope.pattern, scope]));
   for (const scope of permitted) {
     for (const hostname of Object.keys(settings.sites)) {
-      if (hostname !== scope.hostname && contains(scope, hostname)) {
+      const rootHost = hostname.startsWith('www.') && hostname.split('.').length >= 3
+        ? hostname.slice(4)
+        : hostname;
+      if (rootHost !== scope.hostname && contains(scope, rootHost)) {
+        const child = childScope(scope, rootHost);
+        scopes.set(child.pattern, child);
+      }
+      if (hostname !== rootHost && hostname !== scope.hostname && contains(scope, hostname)) {
         const child = childScope(scope, hostname);
         scopes.set(child.pattern, child);
       }

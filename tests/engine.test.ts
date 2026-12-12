@@ -74,12 +74,11 @@ describe('base theme styles', () => {
     expect(css).toContain('background-color: transparent !important;');
   });
 
-  it('dims only img elements and composes with their authored filters', () => {
-    const css = createBaseCss(DARK_THEME, 75);
+  it('leaves image filters untouched and does not inject image dimming rules', () => {
+    const css = createBaseCss(DARK_THEME);
 
-    expect(css).toContain('--nightfall-image-brightness: 0.75');
-    expect(css).toContain('.nightfall-image-brightened');
-    expect(css).toContain('var(--nightfall-original-image-filter, brightness(1)) brightness(var(--nightfall-image-brightness, 1))');
+    expect(css).not.toContain('--nightfall-image-brightness');
+    expect(css).not.toContain('.nightfall-image-brightened');
     expect(css).not.toContain('filter: none !important');
     expect(css).not.toContain('mix-blend-mode: normal !important');
     expect(css).not.toContain('html[data-nightfall="active"] img {\n  filter: none');

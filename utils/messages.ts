@@ -1,6 +1,6 @@
 import type { NightfallSettings, PerformanceStatus } from './settings';
 
-export const CONTENT_PROTOCOL_VERSION = 5;
+export const CONTENT_PROTOCOL_VERSION = 6;
 
 export type ContentMessage =
   | { type: 'GET_STATUS' }
@@ -21,6 +21,7 @@ export type ContentResponse =
 export type BackgroundMessage =
   | { type: 'INSTALL_THEME_OVERRIDES' }
   | { type: 'ENSURE_CONTENT_SCRIPT'; tabId: number }
+  | { type: 'FETCH_STYLESHEET'; url: string }
   | {
       type: 'GENERATE_AI_THEME';
       apiKey: string;
@@ -29,5 +30,5 @@ export type BackgroundMessage =
     };
 
 export type BackgroundResponse =
-  | { ok: true; theme?: import('./theme').ThemePalette }
+  | { ok: true; theme?: import('./theme').ThemePalette; css?: string }
   | { ok: false; error: string };

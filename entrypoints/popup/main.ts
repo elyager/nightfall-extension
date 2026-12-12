@@ -37,37 +37,55 @@ let aiError = '';
 let aiSetupOpen = false;
 let requireZeroDataRetention = true;
 let aiLogs: AiLogEntry[] = [];
+let aiLogsOpen = false;
 let persistRevision = 0;
 const enqueuePersist = createSerialTaskQueue();
+const isMac = /mac/i.test(navigator.platform || navigator.userAgent);
+const shortcutHint = isMac ? '⌘⇧D' : 'Ctrl+Shift+D';
 
 app.innerHTML = '<p class="popup-loading" role="status">Loading Nightfall…</p>';
 
-const modeOptions: Array<{ mode: Mode; label: string; title: string }> = [
-  { mode: 'original', label: 'Original', title: 'Use the website’s default appearance' },
-  { mode: 'dark', label: 'Dark', title: 'Readable dark surfaces that preserve the website’s colors' },
-  { mode: 'ai', label: 'AI', title: 'Generate a dark palette with OpenRouter using aggregate page styles' },
+const modeOptions: Array<{ mode: Mode; label: string; title: string; icon: string }> = [
+  {
+    mode: 'original',
+    label: 'Original',
+    title: 'Use the website’s default appearance',
+    icon: '<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1.75v1.5M8 12.75v1.5M1.75 8h1.5M12.75 8h1.5M3.6 3.6l1.05 1.05M11.35 11.35l1.05 1.05M12.4 3.6l-1.05 1.05M4.65 11.35L3.6 12.4" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+  },
+  {
+    mode: 'dark',
+    label: 'Dark',
+    title: 'Readable dark surfaces that preserve the website’s colors',
+    icon: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M12.6 10.4A5.4 5.4 0 0 1 5.6 3.4a5.5 5.5 0 1 0 7 7Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg>',
+  },
+  {
+    mode: 'ai',
+    label: 'AI',
+    title: 'Generate a dark palette with OpenRouter using aggregate page styles',
+    icon: '<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2l1.35 3.65L13 7l-3.65 1.35L8 12l-1.35-3.65L3 7l3.65-1.35L8 2Zm4.2 8.2.55 1.5 1.5.55-1.5.55-.55 1.5-.55-1.5-1.5-.55 1.5-.55.55-1.5Z" fill="currentColor"/></svg>',
+  },
 ];
 
 async function loadAiCredentials(): Promise<void> {
-  const stored = await browser.storage.local.get(AI_CREDENTIALS_KEY);
+  const stored = await chrome.storage.local.get(AI_CREDENTIALS_KEY);
   const value = stored[AI_CREDENTIALS_KEY] as { openRouterApiKey?: unknown } | undefined;
   openRouterApiKey = typeof value?.openRouterApiKey === 'string' ? value.openRouterApiKey : '';
 }
 
 async function saveAiCredentials(apiKey: string): Promise<void> {
   openRouterApiKey = apiKey.trim();
-  await browser.storage.local.set({
+  await chrome.storage.local.set({
     [AI_CREDENTIALS_KEY]: { openRouterApiKey },
   });
 }
 
 async function forgetAiCredentials(): Promise<void> {
   openRouterApiKey = '';
-  await browser.storage.local.remove(AI_CREDENTIALS_KEY);
+  await chrome.storage.local.remove(AI_CREDENTIALS_KEY);
 }
 
 async function loadAiLogs(): Promise<void> {
-  const stored = await browser.storage.local.get(AI_LOGS_KEY);
+  const stored = await chrome.storage.local.get(AI_LOGS_KEY);
   aiLogs = Array.isArray(stored[AI_LOGS_KEY])
     ? (stored[AI_LOGS_KEY] as AiLogEntry[]).slice(0, 20)
     : [];
@@ -75,14 +93,14 @@ async function loadAiLogs(): Promise<void> {
 
 async function clearAiLogs(): Promise<void> {
   aiLogs = [];
-  await browser.storage.local.remove(AI_LOGS_KEY);
+  await chrome.storage.local.remove(AI_LOGS_KEY);
 }
 
 async function getActiveTab() {
   const requestedTab = Number(new URLSearchParams(location.search).get('tab'));
   const tab = Number.isInteger(requestedTab) && requestedTab > 0
-    ? await browser.tabs.get(requestedTab)
-    : (await browser.tabs.query({ active: true, currentWindow: true }))[0];
+    ? await chrome.tabs.get(requestedTab)
+    : (await chrome.tabs.query({ active: true, currentWindow: true }))[0];
   tabId = tab?.id;
   currentUrl = tab?.url ?? '';
   try {
@@ -97,7 +115,7 @@ async function getActiveTab() {
 async function getStatus(): Promise<PerformanceStatus | null> {
   if (!tabId || !pageSupported) return null;
   try {
-    const response = (await browser.tabs.sendMessage(tabId, {
+    const response = (await chrome.tabs.sendMessage(tabId, {
       type: 'GET_STATUS',
     }, { frameId: 0 })) as ContentResponse | undefined;
     return response?.ok && 'status' in response ? response.status : null;
@@ -109,7 +127,7 @@ async function getStatus(): Promise<PerformanceStatus | null> {
 async function ensureContentScript(): Promise<boolean> {
   if (!tabId || !pageSupported) return false;
   try {
-    const response = (await browser.runtime.sendMessage({
+    const response = (await chrome.runtime.sendMessage({
       type: 'ENSURE_CONTENT_SCRIPT',
       tabId,
     })) as BackgroundResponse | undefined;
@@ -123,7 +141,7 @@ async function applyToPage(next: NightfallSettings): Promise<PerformanceStatus |
   if (!tabId || !pageSupported) return null;
   if (!(await ensureContentScript())) return null;
   try {
-    const response = (await browser.tabs.sendMessage(tabId, {
+    const response = (await chrome.tabs.sendMessage(tabId, {
       type: 'APPLY_SETTINGS',
       settings: next,
     }, { frameId: 0 })) as ContentResponse | undefined;
@@ -133,24 +151,27 @@ async function applyToPage(next: NightfallSettings): Promise<PerformanceStatus |
   }
 }
 
-async function persist(next: NightfallSettings) {
+async function persist(next: NightfallSettings, options?: { skipRender?: boolean }) {
   const revision = ++persistRevision;
   settings = { ...next, revision: settings.revision + 1 };
   const snapshot = settings;
-  render(null);
+  if (!options?.skipRender) render(null);
   try {
     const [status] = await Promise.all([
       applyToPage(snapshot),
       enqueuePersist(() => saveSettings(snapshot)),
     ]);
     if (revision !== persistRevision) return;
-    render(status ?? (await getStatus()));
+    if (!options?.skipRender) render(status ?? (await getStatus()));
   } catch {
-    if (revision === persistRevision) await refreshStatus();
+    if (revision === persistRevision && !options?.skipRender) await refreshStatus();
   }
 }
 
 function render(status: PerformanceStatus | null) {
+  const existingLogs = app.querySelector<HTMLDetailsElement>('.ai-logs');
+  if (existingLogs) aiLogsOpen = existingLogs.open;
+
   const siteSettings = hostname
     ? getSiteSettings(settings, hostname)
     : getSiteSettings(settings, '');
@@ -164,15 +185,25 @@ function render(status: PerformanceStatus | null) {
   const pageRepairs = repairsForPath(siteSettings.repairs, pagePath(currentUrl));
   const hasAiTheme = Boolean(siteSettings.aiTheme);
   const showAiSetup = selectedMode === 'ai' || aiSetupOpen;
+  const aiSwatches = siteSettings.aiTheme
+    ? [
+        siteSettings.aiTheme.pageBackground,
+        siteSettings.aiTheme.surface,
+        siteSettings.aiTheme.textPrimary,
+        siteSettings.aiTheme.link,
+      ]
+        .map((color) => `<span class="ai-swatch" style="background:${escapeHtml(color)}" title="${escapeHtml(color)}"></span>`)
+        .join('')
+    : '';
   const modeButtons = modeOptions
     .map(
-      ({ mode, label, title }) => {
+      ({ mode, label, title, icon }) => {
         const originalAppearance = status
           ? (status.nativeDark ? 'Dark' : 'Light')
           : 'Detecting…';
         return `
         <button class="mode-button" data-mode="${mode}" aria-pressed="${selectedMode === mode}" aria-label="${mode === 'original' ? `Original - ${originalAppearance}` : label}" title="${title}">
-          <span>${label}</span>
+          <span class="mode-label">${icon}<span>${label}</span></span>
           ${mode === 'original' ? `<small>${originalAppearance}</small>` : ''}
         </button>`;
       },
@@ -182,9 +213,9 @@ function render(status: PerformanceStatus | null) {
   app.innerHTML = `
     <header>
       <img class="mark" src="/icon/48.png" width="34" height="34" alt="" />
-      <div>
+      <div class="brand-copy">
         <h1>Nightfall</h1>
-        <p class="site">${hostname || 'This page is protected'}</p>
+        <p class="site" title="${escapeHtml(hostname || 'This page is protected')}">${escapeHtml(hostname || 'This page is protected')}</p>
       </div>
       <button
         class="extension-toggle ${extensionActive ? 'is-on' : 'is-off'}"
@@ -192,7 +223,7 @@ function render(status: PerformanceStatus | null) {
         type="button"
         aria-pressed="${extensionActive}"
         aria-label="${toggleDescription}"
-        title="${toggleDescription}"
+        title="${toggleDescription} (${shortcutHint})"
         ${!pageSupported || !hostname ? 'disabled' : ''}
       >
         <span class="toggle-state" aria-hidden="true">${extensionActive ? 'On' : 'Off'}</span>
@@ -202,22 +233,17 @@ function render(status: PerformanceStatus | null) {
 
     ${pageSupported ? `<section class="mode" aria-label="Page appearance">${modeButtons}</section>` : ''}
 
-    ${pageSupported ? `
-      <section class="image-brightness" aria-label="Image brightness">
-        <div class="image-brightness-heading">
-          <label for="image-brightness"><strong>Image brightness</strong><small>Dims photos without changing their colors</small></label>
-          <output id="image-brightness-value" for="image-brightness">${settings.imageBrightness}%</output>
-        </div>
-        <input id="image-brightness" type="range" min="40" max="100" step="1" value="${settings.imageBrightness}" ${selectedMode === 'original' ? 'disabled' : ''} />
-        ${selectedMode === 'original' ? '<small class="image-brightness-hint">Choose Dark or AI to apply image brightness.</small>' : ''}
-      </section>
-    ` : ''}
-
     ${pageSupported && showAiSetup ? `
       <section class="ai-theme" aria-label="AI-generated appearance">
         <div class="ai-heading">
-          <div><strong>AI theme</strong><small>${hasAiTheme ? 'Generated palette saved for this site' : 'Uses aggregate styling only'}</small></div>
-          ${openRouterApiKey ? '<button class="regenerate-ai" id="forget-ai-key">Forget key</button>' : ''}
+          <div>
+            <strong>AI theme</strong>
+            <small>${hasAiTheme ? 'Custom palette saved for this site' : 'Uses aggregate styling only'}</small>
+          </div>
+          <div class="ai-heading-actions">
+            ${aiSwatches ? `<div class="ai-swatches" aria-label="Saved palette colors">${aiSwatches}</div>` : ''}
+            ${openRouterApiKey ? '<button type="button" class="regenerate-ai" id="forget-ai-key">Forget key</button>' : ''}
+          </div>
         </div>
         ${openRouterApiKey ? `
           <div class="saved-key"><span aria-hidden="true">✓</span><div><strong>API key saved</strong><small>Stored in Nightfall's extension-only browser storage</small></div></div>
@@ -230,12 +256,14 @@ function render(status: PerformanceStatus | null) {
           <input id="require-zdr" type="checkbox" ${requireZeroDataRetention ? 'checked' : ''} />
           <span><strong>Require zero-data retention</strong><small>Turn this off only if no free ZDR provider is available.</small></span>
         </label>
-        <button class="generate-ai" id="generate-ai" ${aiGenerating ? 'disabled' : ''}>${aiGenerating ? 'Generating…' : hasAiTheme ? 'Generate again' : 'Generate and apply'}</button>
+        <button type="button" class="generate-ai ${aiGenerating ? 'is-loading' : ''}" id="generate-ai" ${aiGenerating ? 'disabled' : ''}>
+          ${aiGenerating ? '<span class="spinner" aria-hidden="true"></span>Generating…' : hasAiTheme ? 'Generate again' : 'Generate and apply'}
+        </button>
         ${aiError ? `<p class="ai-error" role="alert">${escapeHtml(aiError)}</p>` : ''}
         ${aiLogs.length ? `
-          <details class="ai-logs">
+          <details class="ai-logs" ${aiLogsOpen ? 'open' : ''}>
             <summary>OpenRouter logs (${aiLogs.length})</summary>
-            <div class="ai-log-toolbar"><small>Stored locally · API key and request payload excluded</small><button id="clear-ai-logs">Clear</button></div>
+            <div class="ai-log-toolbar"><small>Stored locally · API key and request payload excluded</small><button type="button" id="clear-ai-logs">Clear</button></div>
             ${aiLogs.map((entry) => `
               <article class="ai-log-entry ${entry.ok ? 'is-success' : 'is-error'}">
                 <header><strong>${entry.ok ? 'Success' : 'Error'} · HTTP ${entry.httpStatus || 'network'}</strong><time>${escapeHtml(new Date(entry.timestamp).toLocaleString())}</time></header>
@@ -255,11 +283,11 @@ function render(status: PerformanceStatus | null) {
           <strong>Fix an element</strong>
           <small>${pageRepairs.length ? `${pageRepairs.length} saved on this page` : 'Pick anything the theme missed'}</small>
         </div>
-        <button class="inspect-button" id="inspect-element" title="Select an element on the page" ${selectedMode === 'original' ? 'disabled' : ''}>
+        <button type="button" class="inspect-button" id="inspect-element" title="Select an element on the page" ${selectedMode === 'original' ? 'disabled' : ''}>
           <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 2.5h7v2h-5v5h-2v-7Zm6.9 6.25 6.1 2.42-2.6 1.18 1.57 3.15-1.8.9-1.55-3.13-2.22 2.13.5-6.65Z"/></svg>
           Inspect
         </button>
-        ${pageRepairs.length ? `<button class="clear-fixes" id="clear-fixes" title="Remove saved fixes from this page">Clear</button>` : ''}
+        ${pageRepairs.length ? `<button type="button" class="clear-fixes" id="clear-fixes" title="Remove saved fixes from this page">Clear</button>` : ''}
       </section>
       ${selectedMode === 'original' ? '<p class="fix-hint">Choose Dark or AI before fixing elements.</p>' : ''}
     ` : ''}
@@ -271,7 +299,10 @@ function render(status: PerformanceStatus | null) {
       </section>
     `}
 
-    <footer>No tracking · Dark mode runs on your device<br /><a href="https://nightfall.elyager.com/privacy-policy.html" target="_blank" rel="noreferrer">Privacy</a> · <a href="https://nightfall.elyager.com/#contact" target="_blank" rel="noreferrer">Support</a></footer>
+    <footer>
+      <div class="footer-shortcut">Toggle anytime with <kbd>${shortcutHint}</kbd></div>
+      <div class="footer-links">No tracking · Runs on device · <a href="https://nightfall.elyager.com/privacy-policy.html" target="_blank" rel="noreferrer">Privacy</a> · <a href="https://nightfall.elyager.com/#contact" target="_blank" rel="noreferrer">Support</a></div>
+    </footer>
   `;
 
   bindEvents();
@@ -301,7 +332,7 @@ async function generateAiTheme(): Promise<void> {
     if (!(await ensureContentScript())) throw new Error('Nightfall could not inspect this page.');
     let snapshotResponse: ContentResponse | undefined;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      snapshotResponse = (await browser.tabs.sendMessage(tabId, {
+      snapshotResponse = (await chrome.tabs.sendMessage(tabId, {
         type: 'GET_PAGE_STYLE_SNAPSHOT',
       }, { frameId: 0 }).catch(() => undefined)) as ContentResponse | undefined;
       if (snapshotResponse?.ok && 'snapshot' in snapshotResponse) break;
@@ -310,7 +341,7 @@ async function generateAiTheme(): Promise<void> {
     if (!snapshotResponse?.ok || !('snapshot' in snapshotResponse)) {
       throw new Error('Nightfall received no page-style response. Reload the page and try again.');
     }
-    const response = (await browser.runtime.sendMessage({
+    const response = (await chrome.runtime.sendMessage({
       type: 'GENERATE_AI_THEME',
       apiKey,
       snapshot: snapshotResponse.snapshot satisfies PageStyleSnapshot,
@@ -362,17 +393,6 @@ function bindEvents() {
     });
   });
 
-  const imageBrightness = app.querySelector<HTMLInputElement>('#image-brightness');
-  const imageBrightnessValue = app.querySelector<HTMLOutputElement>('#image-brightness-value');
-  imageBrightness?.addEventListener('input', () => {
-    if (imageBrightnessValue) imageBrightnessValue.value = `${imageBrightness.value}%`;
-  });
-  imageBrightness?.addEventListener('change', () => {
-    const value = Number(imageBrightness.value);
-    if (!Number.isFinite(value) || value === settings.imageBrightness) return;
-    void persist({ ...settings, imageBrightness: value });
-  });
-
   app.querySelector<HTMLButtonElement>('#generate-ai')?.addEventListener('click', () => {
     void generateAiTheme();
   });
@@ -391,7 +411,7 @@ function bindEvents() {
   app.querySelector<HTMLButtonElement>('#inspect-element')?.addEventListener('click', async () => {
     if (!tabId || !(await ensureContentScript())) return;
     try {
-      const response = (await browser.tabs.sendMessage(tabId, {
+      const response = (await chrome.tabs.sendMessage(tabId, {
         type: 'START_ELEMENT_PICKER',
       }, { frameId: 0 })) as ContentResponse | undefined;
       if (response?.ok) window.close();
@@ -430,8 +450,8 @@ async function init() {
 
     if (tabId) {
       void Promise.all([
-        browser.action.setBadgeText({ text: '', tabId }),
-        browser.action.setTitle({ title: 'Nightfall', tabId }),
+        chrome.action.setBadgeText({ text: '', tabId }),
+        chrome.action.setTitle({ title: 'Nightfall', tabId }),
       ]).catch(() => undefined);
     }
 

@@ -1,5 +1,3 @@
-import { browser } from 'wxt/browser';
-
 import type { ThemePalette, ThemePreset } from './theme';
 import { contrastRatio, luminance, parseHex, parseRgb } from './color';
 
@@ -19,7 +17,6 @@ export interface SiteSettings {
 export interface NightfallSettings {
   revision: number;
   mode: Mode;
-  imageBrightness: number;
   sites: Record<string, SiteSettings>;
 }
 
@@ -37,7 +34,6 @@ export const STORAGE_KEY = 'nightfallSettings';
 export const DEFAULT_SETTINGS: NightfallSettings = {
   revision: 0,
   mode: 'original',
-  imageBrightness: 100,
   sites: {},
 };
 
@@ -64,16 +60,8 @@ export function normalizeSettings(
   return {
     revision: Number.isSafeInteger(revision) ? revision! : 0,
     mode: normalizeMode(value?.mode),
-    imageBrightness: normalizeImageBrightness(value?.imageBrightness),
     sites,
   };
-}
-
-function normalizeImageBrightness(value: unknown): number {
-  if (typeof value !== 'number' || !Number.isFinite(value)) {
-    return DEFAULT_SETTINGS.imageBrightness;
-  }
-  return Math.round(Math.min(100, Math.max(40, value)));
 }
 
 function normalizeMode(value: unknown): Mode {
@@ -159,12 +147,12 @@ function normalizeRepairs(value: unknown): ElementRepair[] {
 }
 
 export async function loadSettings(): Promise<NightfallSettings> {
-  const result = await browser.storage.local.get(STORAGE_KEY);
+  const result = await chrome.storage.local.get(STORAGE_KEY);
   return normalizeSettings(result[STORAGE_KEY] as NightfallSettingsInput);
 }
 
 export async function saveSettings(settings: NightfallSettings): Promise<void> {
-  await browser.storage.local.set({ [STORAGE_KEY]: settings });
+  await chrome.storage.local.set({ [STORAGE_KEY]: settings });
 }
 
 export function getSiteSettings(
@@ -188,9 +176,15 @@ function findParentSiteSettings(
   settings: NightfallSettings,
   hostname: string,
 ): SiteSettings | undefined {
-  const labels = hostname.toLowerCase().split('.');
+  const normalized = hostname.toLowerCase();
+  if (!normalized.startsWith('www.')) {
+    const wwwPeer = settings.sites[`www.${normalized}`];
+    if (wwwPeer) return wwwPeer;
+  }
+  const labels = normalized.split('.');
   for (let index = 1; index < labels.length - 1; index += 1) {
-    const parent = settings.sites[labels.slice(index).join('.')];
+    const parentHost = labels.slice(index).join('.');
+    const parent = settings.sites[parentHost] ?? settings.sites[`www.${parentHost}`];
     if (parent) return parent;
   }
   return undefined;
